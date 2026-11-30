@@ -9,7 +9,7 @@
 
 The NFL MVP Ladder is a machine learning project designed to analyze NFL player statistics and estimate which players may be strong candidates for the Most Valuable Player (MVP) award.
 
-The project uses data from the SportsDataIO NFL API and Python to prepare player statistics for machine learning. The goal is to explore how player performance relates to MVP voting while examining potential bias, especially the historical preference for quarterbacks. The tool is also a way to provide a more user friendly interface, which can make predictions and the MVP ladder easier to understand. Creating an NFL MVP prediction machine that evaluates players across every position will hopefully bring the benefit of eliminating QB bias in MVP races in the NFL. In the last ten years, all NFL MVPs have all been quarterbacks. The goal of our model is to eliminate QB bias and bring a broader research field for all positions.Also, our model will help relay transparency. Even outside of the QB position, people can be biased; they can be biased toward a certain player who is loved inside the NFL.
+The project uses data from the SportsDataIO NFL API and Python to prepare player statistics for machine learning. The goal is to explore how player performance relates to MVP voting while examining potential bias, especially the historical preference for quarterbacks. The tool is also a way to provide a more user friendly interface, which can make predictions and the MVP ladder easier to understand. Creating an NFL MVP prediction machine that evaluates players across every position will hopefully bring the benefit of eliminating QB bias in MVP races in the NFL. In the last ten years, all NFL MVPs have all been quarterbacks, with Adrian Peterson. The goal of our model is to eliminate or lean out QB bias and bring a broader research field for all offensive positions. Also, our model will help relay transparency. Even outside of the QB position, people can be biased; they can be biased toward a certain player who is loved inside the NFL.
 
 
 ## Technologies Used
@@ -26,20 +26,22 @@ The project uses data from the SportsDataIO NFL API and Python to prepare player
 Install Python 3.10 or later, then install the required libraries:
 
 ```bash
-python -m pip install pandas requests scikit-learn boto3
+python -m pip install pandas numpy scikit-learn nflreadpy pyarrow requests boto3
 ```
 
 ## API Configuration
 
-Obtain an API key from SportsDataIO and set it as an environment variable.
-
 macOS/Linux:
-
-```bash
+```
 export SPORTSDATA_API_KEY="your_api_key_here"
 ```
 
-Never upload your API key or AWS credentials to GitHub.
+Windows (PowerShell):
+```
+$env:SPORTSDATA_API_KEY="your_api_key_here"
+```
+
+Never upload your API key or AWS credentials to GitHub. Make sure `.env` is listed in `.gitignore`.
 
 ## Getting Started
 
@@ -72,7 +74,12 @@ From the root directory of the repository, run:
 python bin/train_demo.py
 ```
 
-The script trains a small example classifier and prints a demonstration MVP probability. It uses fictional sample data and is not the final NFL MVP model.
+The script trains a small example classifier and prints a demonstration MVP probability. It uses a script that downloads real NFL season stats for 2010-2024, labels the 15 AP MVP winners, and then:
+
+1. Tests the model by holding out one season at a time (train on 14 seasons, rank the 15th).
+2. Repeats the test with stats converted to z-scores within position and season.
+3. Prints the 2024 MVP ladder for both versions.
+
 
 ## Project Workflow
 
@@ -87,12 +94,11 @@ The script trains a small example classifier and prints a demonstration MVP prob
 
 The following functions describe the planned workflow. Update and match their names to match the implemented code.
 
-- `fetch_player_stats()`: Retrieves NFL player statistics from the API.
-- `prepare_features()`: Cleans the data and selects relevant model features.
-- `save_processed_data()`: Saves processed data locally or to AWS S3.
-- `train_model()`: Trains the machine learning model on historical data.
-- `predict_mvp_candidates()`: Generates predictions or rankings for MVP candidates.
-- `evaluate_model()`: Measures model performance and helps identify limitations.
+- `load_training_data()`: loads nflverse season stats, builds the features, and adds the MVP label.
+- `add_position_adjusted(df)`: adds z-scores of each stat within the same position and season.
+- `make_model()`: builds the scaler plus logistic regression pipeline.
+- `evaluate(data, feats, label)`: runs leave-one-season-out testing and prints the results.
+- `mvp_ladder(data, feats, season)`: returns the top-10 ladder for a season.
 
 ## Data Features
 
@@ -101,13 +107,24 @@ Potential features include passing yards, passing touchdowns, interceptions, rus
 
 The final features will depend on the available API data and the implemented model.
 
+## Results
+
+Tested on seasons the model never saw (2010-2024, 15 seasons):
+
+| Version | Real MVP ranked #1 | Top 3 | Top 5 | QB share of top-10 spots |
+|---|---|---|---|---|
+| Raw stats | 8 of 15 | 12 of 15 | 15 of 15 | 81% |
+| Position-adjusted | 0 of 15 | 5 of 15 | 7 of 15 | 49% |
+
+Adjusting for position spreads the ladder across positions (WR 25%, RB 14%, TE 8%, FB 4% of top-10 spots), but it agrees much less with who actually won. Fourteen of the 15 winners are quarterbacks, so the historical labels are themselves quarterback-shaped, and lower agreement is partly expected.
+
 ## Bias and Fairness
 
 Historical MVP voting may favor certain positions, particularly quarterbacks. The project will examine whether model predictions unequally favor particular positions and explore ways to evaluate player performance more fairly.
 
 ## Limitations
 
-Predictions are estimates, not guarantees of who will win MVP. Historical voting patterns, missing data, and differences between player positions may affect model results. We may still end with a prediction that doesn't have bias however it might favor the historical data.
+Predictions are estimates, not guarantees of who will win MVP. Historical voting patterns, missing data, and differences between player positions may affect model results. We may still end with a prediction that doesn't have bias however it might favor the historical data. B only 15 MVP labels exist in the training data, and 14 of them are quarterbacks. So Z-scores are noisy for small position groups (TE, FB) and for low-volume players, so unexpected names can rank high. Team success (wins, EPA per play, playoff seeding), which voters weigh heavily, is not yet a feature. Defensive players and kickers are excluded which is a issue for defensive fans. And lastly the SportsDataIO free-tier data is altered, so the live API pipeline is a working demonstration and cannot yet produce a real current-season ladder.
 
 ## Questions and Contact
 
