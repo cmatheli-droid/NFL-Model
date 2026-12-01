@@ -190,3 +190,130 @@ def make_model():
     """
     return make_pipeline(
         StandardScaler(),
+        LogisticRegression(class_weight="balanced", max_iter=1000),
+    )
+
+
+def evaluate(data, feats, label):
+    """Leave-one-season-out evaluation.
+
+    For each season: train on the other 14, score the held-out season, and
+    record where the real MVP ranks. Also counts which positions fill the
+    top-10 lists. Prints a short summary.
+
+    Args:
+        data: labeled DataFrame from load_training_data() (or its adjusted copy).
+        feats: list of feature column names to use.
+        label: text to print as the heading.
+    """
+    ranks, tops = [], []
+    for season in range(FIRST_SEASON, LAST_SEASON + 1):
+        train = data[data["Season"] != season]           # 14 seasons to learn from
+        test = data[data["Season"] == season].copy()     # 1 unseen season
+        model = make_model().fit(train[feats], train["MVP"])
+        test["Score"] = model.predict_proba(test[feats])[:, 1]
+        test["Rank"] = test["Score"].rank(ascending=False, method="first")
+        ranks.append(int(test[test["MVP"] == 1].iloc[0]["Rank"]))
+        tops.append(test.sort_values("Score", ascending=False).head(10))
+    r = np.array(ranks)
+    top10 = pd.concat(tops)
+    print(f"\n{label}")
+    print(f"  Real MVP ranked #1: {(r == 1).sum()}/{len(r)} | "
+          f"top 3: {(r <= 3).sum()}/{len(r)} | top 5: {(r <= 5).sum()}/{len(r)}")
+    print("  Position share of top-10 lists:",
+          top10["Position"].value_counts(normalize=True).round(2).to_dict())
+
+
+def mvp_ladder(data, feats, season, top_n=10):
+    """Top-N ladder for a season that is in the training data.
+
+    The model is trained on ALL labeled seasons, so this is a demo of the
+    ladder, not a fair test (use evaluate() for honest accuracy).
+
+    Args:
+        data: labeled DataFrame.
+        feats: feature columns to use.
+        season: int season to rank.
+        top_n: how many players to return.
+
+    Returns:
+        DataFrame with Rank, Name, Position, Score. Scores only rank players;
+        they are not real probabilities.
+    """
+    model = make_model().fit(data[feats], data["MVP"])
+    s = data[data["Season"] == season].copy()
+    s["Score"] = model.predict_proba(s[feats])[:, 1]
+    s = s.sort_values("Score", ascending=False).head(top_n)
+    s.insert(0, "Rank", range(1, len(s) + 1))
+    return s[["Rank", "Name", "Position", "Score"]]
+
+
+def rank_new_season(season, top_n=10, adjusted=False, min_games=8):
+    """Inference: rank a season the model has never seen.
+
+    Trains on all labeled seasons (2010-2024), downloads the new season, and
+    returns its top-N ladder.
+
+    Args:
+        season: int season to rank, e.g. 2025.
+        top_n: number of players to return.
+        adjusted: if True, use position-adjusted (z-score) features.
+        min_games: minimum games played to be ranked.
+
+    Returns:
+        DataFrame with Rank, Name, Position, Score.
+    """
+    train = load_training_data()
+    new = load_season_stats(season, min_games=min_games)
+    feats = FEATURES
+    if adjusted:
+        train, feats = add_position_adjusted(train)   # z-scores are per season,
+        new, _ = add_position_adjusted(new)           # so each table is adjusted on its own
+    model = make_model().fit(train[feats], train["MVP"])
+    new = new.copy()
+    new["Score"] = model.predict_proba(new[feats])[:, 1]
+    new = new.sort_values("Score", ascending=False).head(top_n)
+    new.insert(0, "Rank", range(1, len(new) + 1))
+    return new[["Rank", "Name", "Position", "Score"]]
+
+
+def main(argv=None):
+    """Command-line entry point (see the usage at the top of this file)."""
+    parser = argparse.ArgumentParser(description="NFL MVP Ladder demo")
+    parser.add_argument("--rank", type=int, metavar="SEASON",
+                        help="rank the players of this season, e.g. 2025")
+    parser.add_argument("--adjusted", action="store_true",
+                        help="use position-adjusted features with --rank")
+    parser.add_argument("--min-games", type=int, default=8,
+                        help="minimum games played to be ranked (default 8)")
+    args = parser.parse_args(argv)
+
+    if args.rank is not None:
+        kind = "position-adjusted" if args.adjusted else "raw stats"
+        try:
+            ladder = rank_new_season(args.rank, adjusted=args.adjusted,
+                                     min_games=args.min_games)
+        except (RuntimeError, ValueError) as err:
+            # Show a short, readable message instead of a long traceback
+            print(f"Error: {err}")
+            sys.exit(1)
+        print(f"{args.rank} MVP ladder ({kind}):")
+        print(ladder.to_string(index=False))
+        return
+
+    # Default: the full demo
+    data = load_training_data()
+    print(f"Training rows: {len(data)} | MVP winners labeled: {data['MVP'].sum()}")
+
+    adjusted, zfeatures = add_position_adjusted(data)
+    evaluate(data, FEATURES, "Raw stats")
+    evaluate(adjusted, zfeatures, "Position-adjusted stats")
+
+    print(f"\n{LAST_SEASON} MVP ladder (raw stats):")
+    print(mvp_ladder(data, FEATURES, LAST_SEASON).to_string(index=False))
+    print(f"\n{LAST_SEASON} MVP ladder (position-adjusted stats):")
+    print(mvp_ladder(adjusted, zfeatures, LAST_SEASON).to_string(index=False))
+
+
+if __name__ == "__main__":
+    main()
